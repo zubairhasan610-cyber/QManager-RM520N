@@ -34,10 +34,16 @@ jobs:
       - name: Start the built EXE and check it
         shell: pwsh
         run: |
+          $log = Join-Path $env:TEMP "lemurlab-selftest.log"
+          Remove-Item $log -ErrorAction SilentlyContinue
           $p = Start-Process dist/LemurLab-QManager-Setup.exe -ArgumentList '--selftest' -PassThru
           $null = $p.Handle
           if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "EXE self-test timed out" }
-          if ($p.ExitCode -ne 0) { throw "EXE self-test failed" }
+          if ($p.ExitCode -ne 0) {
+            if (Test-Path $log) { Get-Content $log }
+            else { Write-Error "Self-test failed without producing a diagnostic log." }
+            throw "EXE self-test failed with exit code $($p.ExitCode)"
+          }
       - uses: actions/upload-artifact@v4
         with: {name: LemurLab, path: dist/*}
   release:

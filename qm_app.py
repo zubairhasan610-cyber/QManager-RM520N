@@ -282,8 +282,17 @@ def selftest():
 
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
-        try: selftest(); os._exit(0)
-        except BaseException: os._exit(1)
+        try:
+            selftest()
+            os._exit(0)
+        except BaseException:
+            import traceback
+            try:
+                log = os.path.join(os.environ.get("TEMP", "."), "lemurlab-selftest.log")
+                with open(log, "w", encoding="utf-8") as f:
+                    f.write(traceback.format_exc())
+            finally:
+                os._exit(1)
     app = App()
     if "--updated" in sys.argv:
         app.update(); save(sys.executable + ".ok", b"ok")

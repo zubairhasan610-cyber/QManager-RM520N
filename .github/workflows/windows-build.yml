@@ -1,0 +1,62 @@
+name: windows-build
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main, lemurlab-build]
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          test "v$(tr -d '\r\n' < VERSION)" = "$GITHUB_REF_NAME"
+          test -s update_pub.pem
+      - shell: bash
+        run: |
+          test -f update_pub.pem || echo "NO KEY: updates disabled in this test build" > update_pub.pem
+          pyinstaller --onefile --windowed --name LemurLab-QManager-Setup \
+            --add-data "original;original" --add-data "VERSION;." --add-data "PACKAGE_VERSION;." \
+            --add-data "SHA256SUMS.txt;." --add-data "update_pub.pem;." \
+            --add-data "qm_s.tar.gz;." --add-data "qm_u.tar.gz;." qm_app.py
+          test -s dist/LemurLab-QManager-Setup.exe
+      - name: Start the built EXE and check it
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/LemurLab-QManager-Setup.exe -ArgumentList '--selftest' -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "EXE self-test timed out" }
+          if ($p.ExitCode -ne 0) { throw "EXE self-test failed" }
+      - uses: actions/upload-artifact@v4
+        with: {name: LemurLab, path: dist/*}
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: actions/download-artifact@v4
+        with: {name: LemurLab, path: dist}
+      - run: pip install -r requirements.txt
+      - run: python release.py
+        env: {SIGNING_KEY: "${{ secrets.SIGNING_KEY }}"}
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          pre=; case "$GITHUB_REF_NAME" in *-beta*) pre=--prerelease;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* $pre --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

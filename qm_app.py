@@ -200,7 +200,7 @@ class App(ui.Installer):
 
     def _layout(self):
         super()._layout()
-        side = self.step_labels[0].master
+        side = next(iter(self.step_labels.values())).master
         self.upd = tk.Button(side, text="Check updates  (v%s)" % VERSION, command=self.check_update, bg="#24415F", fg="white", relief="flat")
         self.upd.pack(side="bottom", fill="x", padx=16, pady=4)
         self.beta = tk.BooleanVar(value=True)
